@@ -737,3 +737,7 @@ button:focus-visible, [role='button']:focus-visible { outline: 2px solid #ffffff
 .cb-shot { width: 158px; }
 .clips .clip { padding-top: 7px; padding-bottom: 7px; }
 .clips .clear { padding-top: 4px; }
+/* three rows of formats (with the presentation ones) still fit over the file area */
+.cv-pop { padding: 8px; }
+.cv-grid { gap: 5px; }
+.cv-grid .cv-chip { padding: 6px 0; }

@@ -15,6 +15,7 @@ const TOOLS = [
   { id: 'powerprofilesctl', what: 'Power mode (battery / balanced / performance)', bins: ['powerprofilesctl'], pkg: { apt: 'power-profiles-daemon', dnf: 'power-profiles-daemon', pacman: 'power-profiles-daemon', zypper: 'power-profiles-daemon' } },
   { id: 'kdeconnect', what: 'Send to phone (pair the phone in KDE Connect)', bins: ['kdeconnect-cli'], pkg: { apt: 'kdeconnect', dnf: 'kde-connect', pacman: 'kdeconnect', zypper: 'kdeconnect-kde' } },
   { id: 'libreoffice', what: 'Convert: Word to PDF and PDF to Word', bins: ['soffice', 'libreoffice'], pkg: { apt: 'libreoffice-writer', dnf: 'libreoffice-writer', pacman: 'libreoffice-fresh', zypper: 'libreoffice-writer' } },
+  { id: 'poppler', what: 'Convert: PDF to PowerPoint (pictures of the pages, if LibreOffice is missing)', bins: ['pdftoppm'], pkg: { apt: 'poppler-utils', dnf: 'poppler-utils', pacman: 'poppler', zypper: 'poppler-tools' } },
   { id: 'heif', what: 'Convert: HEIC photos from phones', bins: ['heif-convert', 'heif-dec'], pkg: { apt: 'libheif-examples', dnf: 'libheif-tools', pacman: 'libheif', zypper: 'libheif-tools' } },
   { id: 'ffmpeg', what: 'Download: HD video with sound, MP3 (else Kitty fetches its own)', bins: ['ffmpeg'], pkg: { apt: 'ffmpeg', dnf: 'ffmpeg-free', pacman: 'ffmpeg', zypper: 'ffmpeg-7' } },
   { id: 'curl', what: 'Claude Code tracking (its hooks call Kitty with curl)', bins: ['curl'], pkg: { apt: 'curl', dnf: 'curl', pacman: 'curl', zypper: 'curl' } },

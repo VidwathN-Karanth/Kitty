@@ -3,10 +3,11 @@ import { motion, AnimatePresence } from 'framer-motion'
 import { ArrowLeftRight, ArrowRight, ChevronDown, Plus, X, Check, LoaderCircle, FolderOpen, CircleAlert, Wand2 } from 'lucide-react'
 
 // what a format is called on screen, and the colour of its kind
-const LABEL: Record<string, string> = { jpg: 'JPG', docx: 'Word', doc: 'DOC', odt: 'ODT', rtf: 'RTF', pdf: 'PDF', heic: 'HEIC', svg: 'SVG' }
+const LABEL: Record<string, string> = { jpg: 'JPG', docx: 'Word', doc: 'DOC', odt: 'ODT', rtf: 'RTF', pdf: 'PDF', heic: 'HEIC', svg: 'SVG', pptx: 'PPTX', ppt: 'PPT', pps: 'PPS', ppsx: 'PPSX', potx: 'POTX', pot: 'POT', odp: 'ODP' }
 const label = (f: string | null) => (f ? LABEL[f] ?? f.toUpperCase() : '?')
-const KIND: Record<string, 'image' | 'pdf' | 'word'> = { png: 'image', jpg: 'image', webp: 'image', avif: 'image', gif: 'image', tiff: 'image', bmp: 'image', ico: 'image', heic: 'image', svg: 'image', pdf: 'pdf', docx: 'word', doc: 'word', odt: 'word', rtf: 'word' }
-const TONE = { image: '#4fd1c5', pdf: '#ff6b5e', word: '#4f9dff' }
+const KIND: Record<string, 'image' | 'pdf' | 'word' | 'slides'> = { png: 'image', jpg: 'image', webp: 'image', avif: 'image', gif: 'image', tiff: 'image', bmp: 'image', ico: 'image', heic: 'image', svg: 'image', pdf: 'pdf', docx: 'word', doc: 'word', odt: 'word', rtf: 'word',
+  pptx: 'slides', ppt: 'slides', pps: 'slides', ppsx: 'slides', odp: 'slides' } // .potx/.pot convert too; not listed to keep the picker small
+const TONE = { image: '#4fd1c5', pdf: '#ff6b5e', word: '#4f9dff', slides: '#ff8a3d' }
 const tone = (f: string | null) => (f && KIND[f] ? TONE[KIND[f]] : '#8a8a92')
 const FROM = Object.keys(KIND)
 const size = (n: number) => (n < 1024 ? `${n} B` : n < 1048576 ? `${Math.round(n / 1024)} KB` : `${(n / 1048576).toFixed(1)} MB`)
@@ -29,7 +30,11 @@ export default function Convert() {
   const firstOut = results.find((r) => r.out)?.out
   const fromShown = s.from !== 'auto' ? s.from : s.detected
   const images = s.files.filter((f) => KIND[(s.from === 'auto' ? f.format : s.from) ?? ''] === 'image').length
-  const slowDocs = s.running && s.files.some((f) => res[f.path]?.status === 'working' && KIND[(s.from === 'auto' ? f.format : s.from) ?? ''] !== 'image')
+  const kindOf = (f: ConvertFile) => KIND[(s.from === 'auto' ? f.format : s.from) ?? '']
+  const working = s.running ? s.files.filter((f) => res[f.path]?.status === 'working') : []
+  // which Office app is busy (they take a moment): presentations or a PDF going to slides -> PowerPoint, else Word
+  const slowBy = working.some((f) => kindOf(f) === 'slides' || (kindOf(f) === 'pdf' && ['pptx', 'ppt', 'odp'].includes(s.to ?? ''))) ? 'PowerPoint'
+    : working.some((f) => kindOf(f) === 'word' || kindOf(f) === 'pdf') ? 'Word' : null
   const drag = {
     'data-drop': 'convert',
     onDragEnter: () => { depth.current++; setOver(true) },
@@ -42,7 +47,7 @@ export default function Convert() {
       <div className={'cv-empty' + (over ? ' over' : '')} {...drag}>
         <span className="cv-empty-ico"><ArrowLeftRight size={22} /></span>
         <b>Drop files to convert</b>
-        <span className="cv-empty-sub">Images to any image format or a PDF · PDF to Word · Word to PDF</span>
+        <span className="cv-empty-sub">Images to any format · PDF ↔ Word · PDF ↔ PowerPoint</span>
         <button className="lk-btn primary" onClick={() => window.kitty.convertPick()}>Choose files</button>
       </div>
     )
@@ -110,7 +115,7 @@ export default function Convert() {
 
       <div className="cv-foot">
         <span className="cv-status">
-          {s.running ? (slowDocs ? 'Word is converting… a PDF can take a minute' : 'Converting…')
+          {s.running ? (slowBy === 'Word' ? 'Word is converting… a PDF can take a minute' : slowBy === 'PowerPoint' ? 'Making the presentation…' : 'Converting…')
             : finished ? `${ok} converted${bad ? ` · ${bad} failed` : ''} · next to the originals`
             : !s.toOptions.length ? ''
             : !s.to ? 'Pick what they should become'

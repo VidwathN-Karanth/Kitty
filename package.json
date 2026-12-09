@@ -1,7 +1,7 @@
 {
   "name": "kitty",
   "productName": "Kitty",
-  "version": "0.1.13",
+  "version": "0.1.14",
   "private": true,
   "main": "main.js",
   "scripts": {
@@ -19,6 +19,7 @@
     "lucide-react": "^1.65.0",
     "mammoth": "^1.13.0",
     "node-ical": "^0.27.3",
+    "pptxgenjs": "^4.0.1",
     "react": "^19.3.1",
     "react-dom": "^19.3.1",
     "sharp": "^0.35.5"

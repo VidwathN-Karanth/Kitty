@@ -35,7 +35,12 @@ if (!app.isPackaged) app.commandLine.appendSwitch('remote-debugging-port', '9333
 const W = 720, H = 360
 let win
 
-const all = (ch, data) => BrowserWindow.getAllWindows().forEach((w) => w.webContents.send(ch, data))
+// Messages to Kitty's windows. During shutdown (or after a window closed) a timer can still fire: a destroyed window
+// would throw "Object has been destroyed", so these quietly do nothing then.
+const alive = (wc) => wc && !wc.isDestroyed()
+const all = (ch, data) => BrowserWindow.getAllWindows().forEach((w) => { if (!w.isDestroyed() && alive(w.webContents)) w.webContents.send(ch, data) })
+const toIsland = (ch, data) => { if (win && !win.isDestroyed() && alive(win.webContents)) win.webContents.send(ch, data) }
+const reply = (sender, ch, data) => { if (alive(sender)) sender.send(ch, data) }
 const unpacked = (f) => path.join(__dirname, f).replace('app.asar', 'app.asar.unpacked') // PowerShell cannot read inside the asar
 const page = (w, query) => app.isPackaged
   ? w.loadFile(path.join(__dirname, 'dist', 'index.html'), { query })
@@ -106,7 +111,7 @@ function buildTrayMenu() {
     { label: 'Pause', enabled: !paused, click: () => setPaused(true) },
     { label: 'Resume', enabled: paused, click: () => setPaused(false) },
     { type: 'separator' },
-    { label: 'Open the island', enabled: !paused, click: () => win?.webContents.send('toggle') },
+    { label: 'Open the island', enabled: !paused, click: () => toIsland('toggle') },
     { label: 'Settings', click: () => openSettings() },
     { label: LINUX ? 'Start at login' : 'Start with Windows', type: 'checkbox', checked: s.startWithWindows, enabled: app.isPackaged, click: (i) => applySettings(settings.patch({ startWithWindows: i.checked })) },
     { label: 'Check for updates', click: () => updater.check() },
@@ -140,7 +145,7 @@ function setPaused(p) {
     if (!helper) startMedia()
   }
   syncGpuHelper(settings.get())
-  win?.webContents.send('paused', p)
+  toIsland('paused', p)
   refreshTray()
 }
 ipcMain.handle('paused:get', () => paused)
@@ -209,7 +214,7 @@ ipcMain.handle('site:info', async (_e, u) => {
 
 // ---------- Control Center: Wi-Fi networks (the radios, brightness and power mode go through the media helper) ----------
 // ---------- Download: YouTube / Instagram (downloader.js) ----------
-downloader.start((s) => win?.webContents.send('dl', s))
+downloader.start((s) => toIsland('dl', s))
 ipcMain.handle('dl:get', () => downloader.get())
 ipcMain.handle('dl:site', (_e, u) => downloader.site(u))
 ipcMain.on('dl:setup', () => downloader.setup())
@@ -233,12 +238,12 @@ ipcMain.on('phone:send', async (_e, paths) => {
 })
 
 // ---------- Convert: images, PDF, Word (convert.js). The job lives there, so it carries on while the island is closed ----------
-convert.start((s) => win?.webContents.send('convert', s))
+convert.start((s) => toIsland('convert', s))
 ipcMain.handle('convert:get', () => convert.get())
 ipcMain.handle('convert:pick', async () => {
   const r = await dialog.showOpenDialog({
     title: 'Choose files to convert', properties: ['openFile', 'multiSelections'],
-    filters: [{ name: 'Images, PDF and Word', extensions: ['png', 'jpg', 'jpeg', 'webp', 'avif', 'gif', 'tif', 'tiff', 'bmp', 'ico', 'heic', 'heif', 'svg', 'pdf', 'docx', 'doc', 'odt', 'rtf'] }, { name: 'All files', extensions: ['*'] }],
+    filters: [{ name: 'Images, PDF, Word and PowerPoint', extensions: ['png', 'jpg', 'jpeg', 'webp', 'avif', 'gif', 'tif', 'tiff', 'bmp', 'ico', 'heic', 'heif', 'svg', 'pdf', 'docx', 'doc', 'odt', 'rtf', 'pptx', 'ppt', 'pps', 'ppsx', 'potx', 'pot', 'odp'] }, { name: 'All files', extensions: ['*'] }],
   })
   if (!r.canceled) convert.add(r.filePaths)
 })
@@ -268,14 +273,14 @@ ipcMain.on('panel:open', (_e, name) => {
   if (a) spawn(a.cmd, [a.kde ? p[2] : p[1]], { detached: true, stdio: 'ignore' }).unref()
 })
 
-ipcMain.handle('wifi:list', (_e, scan) => { if (scan) helper?.stdin.write('wifiscan\n'); return wifi.list() }) // the scan's results show on the next list
+ipcMain.handle('wifi:list', (_e, scan) => { if (scan) toHelper('wifiscan'); return wifi.list() }) // the scan's results show on the next list
 ipcMain.handle('wifi:join', (_e, { ssid, password, secure }) => wifi.join(ssid, password, secure))
 
 // Global shortcuts (rebindable in Settings). Tells the Settings window which ones could not be registered.
 function registerShortcuts(sc) {
   globalShortcut.unregisterAll()
-  const go = (id) => win?.webContents.send('goto', id)
-  const actions = { open: () => win?.webContents.send('toggle'), home: () => go('home'), music: () => go('music'), claude: () => go('claude'), focus: () => go('focus'), clipboard: () => go('clipboard'), note: () => go('note') }
+  const go = (id) => toIsland('goto', id)
+  const actions = { open: () => toIsland('toggle'), home: () => go('home'), music: () => go('music'), claude: () => go('claude'), focus: () => go('focus'), clipboard: () => go('clipboard'), note: () => go('note') }
   const failed = []
   for (const [key, fn] of Object.entries(actions)) {
     try { if (!sc[key] || !globalShortcut.register(sc[key], fn)) failed.push(key) } catch { failed.push(key) }
@@ -313,7 +318,7 @@ function poll() {
     const key = p.x + ',' + p.y
     still = key === last
     last = key
-    if (tracking) win.webContents.send('cursor', { x, y })
+    if (tracking) toIsland('cursor', { x, y })
   }
   setTimeout(poll, still ? 100 : 16)
 }
@@ -339,7 +344,7 @@ async function checkImage() {
   if (print === lastImage) return
   lastImage = print
   const same = clips.find((c) => c.print === print) // copied again: it just moves to the top
-  if (same) { clips = [same, ...clips.filter((c) => c !== same)]; win?.webContents.send('clips', clips); return }
+  if (same) { clips = [same, ...clips.filter((c) => c !== same)]; toIsland('clips', clips); return }
   fs.mkdirSync(clipDir(), { recursive: true })
   const t = Date.now(), file = path.join(clipDir(), `Clipboard image ${new Date(t).toISOString().slice(0, 19).replace(/[T:]/g, (c) => (c === 'T' ? ' ' : '.'))}.png`)
   fs.writeFileSync(file, img.toPNG())
@@ -347,8 +352,8 @@ async function checkImage() {
   const old = clips.filter((c) => c.image).slice(7) // keep the last 8 images
   for (const c of old) fs.rmSync(c.image, { force: true })
   clips = [{ image: file, thumb, w: width, h: height, print, t }, ...clips.filter((c) => !old.includes(c))].slice(0, 20)
-  win?.webContents.send('clips', clips)
-  if (!paused) win?.webContents.send('clip:image', clips[0])
+  toIsland('clips', clips)
+  if (!paused) toIsland('clip:image', clips[0])
 }
 function watchClipboard() {
   try { fs.rmSync(clipDir(), { recursive: true, force: true }) } catch {}
@@ -366,7 +371,7 @@ function watchClipboard() {
       const text = await clipboard.readText()
       if (typeof text === 'string' && text && text !== clips.find((c) => c.text)?.text) {
         clips = [{ text, t: Date.now() }, ...clips.filter((c) => c.text !== text)].slice(0, 20)
-        win?.webContents.send('clips', clips)
+        toIsland('clips', clips)
       }
     } catch (e) { console.log('[clipboard]', e.message) } finally { busy = false }
   }, 700)
@@ -377,7 +382,7 @@ ipcMain.on('clips:copy', (_e, text) => clipboard.writeText(text))
 ipcMain.on('clips:copyImage', (_e, p) => { if (isClipImage(p)) clipboard.write([new ClipboardItem({ 'image/png': new Blob([fs.readFileSync(p)], { type: 'image/png' }) })]).catch(() => {}) })
 ipcMain.on('clips:open', (_e, p) => { if (isClipImage(p)) shell.openPath(p) })
 ipcMain.on('clips:drag', (e, p) => { if (isClipImage(p)) e.sender.startDrag({ file: p, icon: nativeImage.createFromPath(p).resize({ width: 96 }) }) })
-ipcMain.on('clips:clear', () => { for (const c of clips) if (c.image) fs.rmSync(c.image, { force: true }); clips = []; win.webContents.send('clips', clips) })
+ipcMain.on('clips:clear', () => { for (const c of clips) if (c.image) fs.rmSync(c.image, { force: true }); clips = []; toIsland('clips', clips) })
 
 // ---------- file tray ----------
 const trayFile = () => path.join(app.getPath('userData'), 'tray.json')
@@ -388,7 +393,7 @@ async function trayList() {
   tray = tray.filter((p) => fs.existsSync(p))
   return Promise.all(tray.map(async (p) => ({ path: p, name: path.basename(p), icon: (await app.getFileIcon(p)).toDataURL() })))
 }
-const pushTray = async () => win?.webContents.send('tray', await trayList())
+const pushTray = async () => toIsland('tray', await trayList())
 ipcMain.handle('tray:get', trayList)
 ipcMain.on('tray:add', (_e, paths) => { tray = [...new Set([...tray, ...paths])]; saveTray(); pushTray() })
 ipcMain.on('tray:remove', (_e, p) => { tray = tray.filter((x) => x !== p); saveTray(); pushTray() })
@@ -403,14 +408,15 @@ ipcMain.on('tray:drag', async (e, p) => {
 let media = { state: { active: false }, art: null, vol: null, air: false, priv: { mic: false, cam: false } }, helper
 let fake = null // Test mode can fake a song for a while
 const view = () => (fake && Date.now() < fake.until ? { ...media, state: fake.state } : media) // the test song borrows the last real cover
-const pushMedia = () => win?.webContents.send('media', view())
+const pushMedia = () => toIsland('media', view())
 function startMedia() {
   helper = LINUX
     ? spawn(process.execPath, [path.join(__dirname, 'media-linux.js')], { env: { ...process.env, ELECTRON_RUN_AS_NODE: '1' } }) // same messages, from Linux tools
     : spawn('powershell.exe', ['-NoProfile', '-NoLogo', '-ExecutionPolicy', 'Bypass', '-File', unpacked('media.ps1')], { windowsHide: true })
   let buf = ''
   helper.stdout.setEncoding('utf8')
-  if (gpuWanted) helper.stdin.write('gpu on\n') // a restarted helper picks up where the old one was
+  helper.stdin.on('error', () => {}) // a pipe to a helper that just exited: nothing to tell anyone
+  if (gpuWanted) toHelper('gpu on') // a restarted helper picks up where the old one was
   helper.stdout.on('data', (d) => {
     buf += d
     let i
@@ -434,7 +440,8 @@ function startMedia() {
       } catch {}
     }
   })
-  helper.on('exit', () => { helper = null; if (!quitting && !paused) setTimeout(startMedia, 3000) })
+  const me = helper
+  helper.on('exit', () => { if (helper === me) helper = null; if (!quitting && !paused) setTimeout(() => { if (!quitting && !paused && !helper) startMedia() }, 3000) })
 }
 // The island steps aside while someone drags a window (maybe to the top for Snap layouts) or while a screenshot tool
 // is selecting an area: it folds, turns invisible and lets every click and hover through (so it can't open either).
@@ -447,14 +454,23 @@ function stepAside(reason, on) {
   const hide = aside.size > 0
   if (hide === dragHidden) return
   dragHidden = hide
-  if (hide) { win.webContents.send('fold'); win.setOpacity(0); win.setIgnoreMouseEvents(true); ignoring = true }
+  if (hide) { toIsland('fold'); win.setOpacity(0); win.setIgnoreMouseEvents(true); ignoring = true }
   else { win.setOpacity(1); win.setIgnoreMouseEvents(true, { forward: true }) }
 }
 let quitting = false
-app.on('before-quit', () => { quitting = true; helper?.kill() })
+// Commands to the helper: one that has exited (shutting down, or stopped by antivirus or a policy on some PCs) is
+// skipped. Writing to it anyway fails with EPIPE, which would show as a JavaScript error dialog.
+const toHelper = (line) => { try { if (helper && helper.exitCode === null && helper.stdin.writable) helper.stdin.write(line + '\n') } catch {} }
+const stopping = () => { quitting = true; const h = helper; helper = null; try { h?.kill() } catch {} }
+app.on('before-quit', stopping)
+app.on('will-quit', stopping)
+// Windows shutting down or signing out doesn't always send before-quit: without this the helper's exit looked like a
+// crash and Kitty tried to start it again while everything was being torn down
+app.on('session-end', stopping)
+app.whenReady().then(() => powerMonitor.on('shutdown', stopping))
 ipcMain.handle('media:get', () => view())
 ipcMain.on('media:cmd', (_e, c) => {
-  helper?.stdin.write(c + '\n')
+  toHelper(c)
   if (c === 'toggle' || c === 'next' || c === 'prev') claude.bump('dj') // counts toward the DJ badge
 })
 ipcMain.on('cat:feed', () => claude.feed())
@@ -467,7 +483,7 @@ ipcMain.on('test:run', (_e, kind) => {
   if (kind === 'music-on') { fake = { until: Date.now() + 60000, state: { active: true, title: 'Test Song', artist: 'Kitty Band', playing: true, pos: 20, end: 180, app: 'Test', at: Date.now() } }; return pushMedia() }
   if (kind === 'music-off') { fake = null; return pushMedia() }
   if (kind === 'privacy') { media.priv = { mic: true, cam: true }; pushMedia(); setTimeout(() => { media.priv = { mic: false, cam: false }; pushMedia() }, 6000); return }
-  win?.webContents.send('test', kind) // battery, airplane, volume, hi, confetti: handled in the island
+  toIsland('test', kind) // battery, airplane, volume, hi, confetti: handled in the island
 })
 
 // ---------- system stats: CPU and RAM from Node, GPU from a PowerShell helper (only while it is shown) ----------
@@ -488,14 +504,14 @@ function sampleStats() {
   sysStats.ram = Math.round(100 * (1 - free / total))
   sysStats.ramUsed = +((total - free) / 2 ** 30).toFixed(1)
   sysStats.ramTotal = Math.round(total / 2 ** 30)
-  win?.webContents.send('stats', sysStats)
+  toIsland('stats', sysStats)
 }
 // GPU usage comes from the media helper (one PowerShell for everything): ask for it only while it is shown
 let gpuWanted = false
 function syncGpuHelper(s) {
   gpuWanted = !paused && s.stats.gpu && (s.statsRest || s.statsOpen)
   if (!gpuWanted) sysStats.gpu = null
-  helper?.stdin.write(gpuWanted ? 'gpu on\n' : 'gpu off\n')
+  toHelper(gpuWanted ? 'gpu on' : 'gpu off')
 }
 ipcMain.handle('stats:get', () => sysStats)
 
@@ -508,11 +524,11 @@ ipcMain.on('chat:ask', (e, { id, prompt }) => {
   const p = spawn('claude', ['-p', '--output-format', 'text'], { cwd: dir, shell: true, windowsHide: true })
   let err = '', out = ''
   p.stdout.setEncoding('utf8')
-  p.stdout.on('data', (d) => { out += d; e.sender.send('chat:chunk', { id, text: d }) })
+  p.stdout.on('data', (d) => { out += d; reply(e.sender, 'chat:chunk', { id, text: d }) })
   p.stderr.on('data', (d) => { err += d })
-  p.on('error', (x) => e.sender.send('chat:done', { id, error: x.message, clear: true }))
+  p.on('error', (x) => reply(e.sender, 'chat:done', { id, error: x.message, clear: true }))
   p.on('close', (code) => {
-    if (code === 0) { claude.bump('answers'); return e.sender.send('chat:done', { id, error: '' }) }
+    if (code === 0) { claude.bump('answers'); return reply(e.sender, 'chat:done', { id, error: '' }) }
     // explain the common failures in plain words instead of showing raw CLI output (and hide other apps' hook noise)
     const all = out + '\n' + err
     const clean = err.split('\n').filter((l) => l.trim() && !/hook \[|hook failed|ECONNREFUSED/i.test(l)).join(' ').trim()
@@ -521,8 +537,9 @@ ipcMain.on('chat:ask', (e, { id, prompt }) => {
       : /not recognized|ENOENT|command not found/i.test(all)
         ? 'Claude Code is not installed (the claude command was not found).'
         : clean.slice(0, 200) || 'Claude Code could not answer. Is it installed and signed in?'
-    e.sender.send('chat:done', { id, error, clear: true })
+    reply(e.sender, 'chat:done', { id, error, clear: true })
   })
+  p.stdin.on('error', () => {}) // claude quit before reading the question: its own error says why
   p.stdin.end(prompt)
 })
 
@@ -566,6 +583,15 @@ function autostart(on) {
   } catch (e) { console.log('[autostart]', e.message) }
 }
 
+// Last safety net: anything else that goes wrong in here is written to kitty-errors.log in Kitty's data folder instead
+// of a "JavaScript error occurred in the main process" dialog (Kitty is a background helper; a dialog helps no one)
+function logError(kind, e) {
+  try { fs.appendFileSync(path.join(app.getPath('userData'), 'kitty-errors.log'), `${new Date().toISOString()} ${kind}${quitting ? ' (while quitting)' : ''}: ${e?.stack || e}\n`) } catch {}
+  if (!app.isPackaged) console.log('[main error]', kind, e?.stack || e)
+}
+process.on('uncaughtException', (e) => logError('uncaught', e))
+process.on('unhandledRejection', (e) => logError('unhandled rejection', e))
+
 if (!app.requestSingleInstanceLock()) app.quit() // one Kitty at a time (also keeps the hook port free)
 
 app.whenReady().then(() => {
@@ -583,7 +609,7 @@ app.whenReady().then(() => {
   claude.start({
     userDataDir: app.getPath('userData'),
     change: (snap) => all('claude', snap),
-    event: (e) => { if (!paused) win?.webContents.send('claude:event', e) },
+    event: (e) => { if (!paused) toIsland('claude:event', e) },
   })
   registerShortcuts(settings.get().shortcuts)
   sampleStats(); setInterval(sampleStats, 2000)

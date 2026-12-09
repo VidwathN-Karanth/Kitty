@@ -85,7 +85,17 @@ const cv = require('../convert.js')
     assert.deepEqual([...icoPx], [...want.slice(0, 3).flat(), 255, 255, 255, 0], 'icon pixels with its mask'); n++
 
     // what formats can become
-    assert.deepEqual(cv.targets('pdf'), ['docx'])
+    assert.deepEqual(cv.targets('pdf'), ['docx', 'pptx', 'ppt', 'odp'])
+    assert.deepEqual(cv.targets('pptx'), ['pdf', 'ppt', 'odp'])
+    assert.deepEqual(cv.targets('ppsx'), ['pdf', 'pptx', 'ppt', 'odp'])
+    // presentations are told apart from Word files inside the same containers
+    const zip = (name, inner) => { const p = path.join(dir, name); fs.writeFileSync(p, Buffer.concat([Buffer.from([0x50, 0x4b, 0x03, 0x04]), Buffer.alloc(26), Buffer.from(inner)])); return p }
+    assert.equal(cv.detect(zip('deck.bin', '[Content_Types].xml ppt/presentation.xml')), 'pptx')
+    assert.equal(cv.detect(zip('letter.bin', '[Content_Types].xml word/document.xml')), 'docx')
+    assert.equal(cv.detect(zip('talk.bin', 'mimetypeapplication/vnd.oasis.opendocument.presentation')), 'odp')
+    const ole = (name) => { const p = path.join(dir, name); fs.writeFileSync(p, Buffer.concat([Buffer.from([0xd0, 0xcf, 0x11, 0xe0, 0xa1, 0xb1, 0x1a, 0xe1]), Buffer.alloc(504)])); return p }
+    assert.equal(cv.detect(ole('old.ppt')), 'ppt')
+    assert.equal(cv.detect(ole('old.doc')), 'doc')
     assert.deepEqual(cv.targets('docx'), ['pdf'])
     assert.ok(cv.targets('heic').includes('jpg') && cv.targets('png').includes('pdf') && !cv.targets('png').includes('png'))
     console.log(`convert checks passed (${n} conversions)`)

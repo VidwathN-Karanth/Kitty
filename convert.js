@@ -14,13 +14,16 @@ const sharp = (...a) => (sharpLib ??= require('sharp'))(...a) // native, loaded 
 
 // ---------- formats ----------
 const IMAGES_OUT = ['png', 'jpg', 'webp', 'avif', 'gif', 'tiff', 'bmp', 'ico']
-const KIND = { png: 'image', jpg: 'image', webp: 'image', avif: 'image', gif: 'image', tiff: 'image', bmp: 'image', ico: 'image', heic: 'image', svg: 'image', pdf: 'pdf', docx: 'word', doc: 'word', odt: 'word', rtf: 'word' }
+const KIND = { png: 'image', jpg: 'image', webp: 'image', avif: 'image', gif: 'image', tiff: 'image', bmp: 'image', ico: 'image', heic: 'image', svg: 'image', pdf: 'pdf', docx: 'word', doc: 'word', odt: 'word', rtf: 'word',
+  pptx: 'slides', ppt: 'slides', pps: 'slides', ppsx: 'slides', potx: 'slides', pot: 'slides', odp: 'slides' }
+const SLIDES_OUT = ['pptx', 'ppt', 'odp']
 const EXT = { jpeg: 'jpg', jpe: 'jpg', jfif: 'jpg', tif: 'tiff', heif: 'heic', hif: 'heic' }
 // what a format can become
 function targets(from) {
   const k = KIND[from]
   if (k === 'image') return [...IMAGES_OUT.filter((f) => f !== from), 'pdf']
-  if (k === 'pdf') return ['docx']
+  if (k === 'pdf') return ['docx', ...SLIDES_OUT]
+  if (k === 'slides') return ['pdf', ...SLIDES_OUT].filter((f) => f !== from)
   if (k === 'word') return from === 'docx' ? ['pdf'] : ['pdf', 'docx']
   return []
 }
@@ -46,8 +49,9 @@ function detect(file) {
     if (/hei[cxms]|hev[cx]|mif1|msf1/.test(brands)) return 'heic'
   }
   if (s(0, 5) === '%PDF-') return 'pdf'
-  if (s(0, 4) === 'PK\x03\x04') return ['docx', 'odt'].includes(byExt) ? byExt : b.includes('word/') ? 'docx' : b.includes('opendocument.text') ? 'odt' : byExt
-  if (b.readUInt32BE(0) === 0xd0cf11e0) return byExt === 'doc' ? 'doc' : byExt ?? 'doc'
+  if (s(0, 4) === 'PK\x03\x04') return ['docx', 'odt', 'pptx', 'ppsx', 'potx', 'odp'].includes(byExt) ? byExt : b.includes('word/') ? 'docx' : b.includes('ppt/') ? 'pptx'
+    : b.includes('opendocument.text') ? 'odt' : b.includes('opendocument.presentation') ? 'odp' : byExt
+  if (b.readUInt32BE(0) === 0xd0cf11e0) return ['doc', 'ppt', 'pps', 'pot'].includes(byExt) ? byExt : 'doc' // old Office files share one container
   if (s(0, 5) === '{\\rtf') return 'rtf'
   if (/<svg[\s>]/i.test(s(0, b.length))) return 'svg'
   return byExt
@@ -247,8 +251,43 @@ function ps(args, timeout, onLine) {
     p.on('close', (code) => { clearTimeout(t); code === 0 ? ok(out) : fail(new Error(err.trim().split('\n')[0] || 'Failed')) })
   })
 }
-let word // is Microsoft Word installed? (asked once)
+let word, powerpoint // are Microsoft Word / PowerPoint installed? (asked once)
 const hasWord = () => (word ??= !LINUX && ps(['hasword'], 20000).then((o) => o.trim() === 'yes').catch(() => false))
+const hasPowerPoint = () => (powerpoint ??= !LINUX && ps(['hasppt'], 20000).then((o) => o.trim() === 'yes').catch(() => false))
+
+// ---------- PDF pages as pictures (for PDF to PowerPoint without LibreOffice) ----------
+// Windows' own PDF engine, or pdftoppm (poppler) on Linux: [{ file, w, h }] with w, h in points
+const pdftoppm = () => ['/usr/bin/pdftoppm', '/usr/local/bin/pdftoppm'].find((p) => fs.existsSync(p)) ?? null
+async function pdfPages(file, dir) {
+  const pages = []
+  if (!LINUX) {
+    await ps(['pdfpages', file, dir], 300000, (l) => { try { const m = JSON.parse(l); if (m.page) pages.push({ file: path.join(dir, `page-${m.page}.png`), w: m.w, h: m.h }) } catch {} })
+    return pages
+  }
+  if (!pdftoppm()) throw new Error('PDF to PowerPoint needs LibreOffice, or poppler-utils for pictures of the pages')
+  await run(pdftoppm(), ['-png', '-r', '150', file, path.join(dir, 'page')], 300000)
+  const files = fs.readdirSync(dir).filter((f) => /^page-\d+\.png$/.test(f)).sort((a, b) => parseInt(a.slice(5)) - parseInt(b.slice(5)))
+  for (const f of files) { const m = await sharp(path.join(dir, f)).metadata(); pages.push({ file: path.join(dir, f), w: (m.width * 72) / 150, h: (m.height * 72) / 150 }) }
+  return pages
+}
+// one slide per page, the page as a sharp picture (looks the same; the text isn't editable). The slides take the
+// first page's shape; a page of another shape sits in the middle of its slide.
+async function pdfToPptx(file) {
+  const dir = tempDir()
+  try {
+    const pages = await pdfPages(file, dir)
+    if (!pages.length) throw new Error('This PDF has no pages')
+    const Pptx = require('pptxgenjs'), pres = new Pptx()
+    const W = 10, H = Math.round((W * pages[0].h * 1000) / pages[0].w) / 1000 // inches
+    pres.defineLayout({ name: 'PDF', width: W, height: H }); pres.layout = 'PDF'
+    for (const pg of pages) {
+      const img = await sharp(pg.file).flatten({ background: '#ffffff' }).jpeg({ quality: 90 }).toBuffer()
+      const k = Math.min(W / pg.w, H / pg.h), w = pg.w * k, h = pg.h * k
+      pres.addSlide().addImage({ data: 'image/jpeg;base64,' + img.toString('base64'), x: (W - w) / 2, y: (H - h) / 2, w, h })
+    }
+    return await pres.write({ outputType: 'nodebuffer' })
+  } finally { fs.rmSync(dir, { recursive: true, force: true }) }
+}
 function soffice() {
   const c = LINUX ? ['/usr/bin/soffice', '/usr/bin/libreoffice', '/usr/local/bin/soffice', '/snap/bin/libreoffice', '/opt/libreoffice/program/soffice']
     : [process.env.ProgramFiles, process.env['ProgramFiles(x86)']].filter(Boolean).map((d) => path.join(d, 'LibreOffice', 'program', 'soffice.exe'))
@@ -258,8 +297,10 @@ function libreOffice(file, to) {
   const exe = soffice()
   if (!exe) return null
   const dir = tempDir()
-  const args = ['--headless', '--norestore', '--nolockcheck', ...(to === 'docx' && detect(file) === 'pdf' ? ['--infilter=writer_pdf_import'] : []),
-    '--convert-to', to === 'docx' ? 'docx:MS Word 2007 XML' : 'pdf', '--outdir', dir, file]
+  // a PDF opens in Writer (for Word) or Impress (for slides, with editable text boxes)
+  const pdfIn = detect(file) === 'pdf' ? (to === 'docx' ? ['--infilter=writer_pdf_import'] : SLIDES_OUT.includes(to) ? ['--infilter=impress_pdf_import'] : []) : []
+  const as = { pdf: 'pdf', docx: 'docx:MS Word 2007 XML', pptx: 'pptx:Impress MS PowerPoint 2007 XML', ppt: 'ppt:MS PowerPoint 97', odp: 'odp' }[to]
+  const args = ['--headless', '--norestore', '--nolockcheck', ...pdfIn, '--convert-to', as, '--outdir', dir, file]
   return new Promise((ok, fail) => {
     const p = spawn(exe, args, { windowsHide: true })
     const t = setTimeout(() => { p.kill(); fail(new Error('Took too long')) }, 180000)
@@ -292,7 +333,7 @@ let state = { files: [], from: 'auto', to: null, combine: true, running: false, 
 let push = () => {}
 // What the page shows: the job, plus what all the files can become (only formats every one of them can turn into)
 // and the format they share when they all have the same one (that is what "From" shows when left on auto).
-const ORDER = [...IMAGES_OUT, 'pdf', 'docx']
+const ORDER = [...IMAGES_OUT, 'pdf', 'docx', ...SLIDES_OUT]
 function view() {
   // a file that already is the target just stays as it is, so with mixed files their own formats count too
   const froms = state.files.map(fmtOf).filter(Boolean)
@@ -353,47 +394,81 @@ async function run() {
         try { done(it, to === 'pdf' ? await imagesToPdf([it]) : await image(it.path, it.from, to)) } catch (e) { fail(it, e) }
       }
     }
-    // documents: one Word session for all of them, else LibreOffice, else the built-in Word to PDF
-    const docs = todo.filter((it) => KIND[it.from] !== 'image')
-    if (docs.length) {
-      if (await hasWord()) {
-        const dir = tempDir()
-        // Word gets a fresh-named copy: a file it once choked on would make it ask "open it anyway?" (a dialog nobody
-        // can see), and odd characters in names can't trip it
-        const jobs = docs.map((it, i) => {
-          const copy = path.join(dir, `in-${i}${path.extname(it.path) || '.' + it.from}`)
-          fs.copyFileSync(it.path, copy)
-          return { id: i, in: copy, out: path.join(dir, `${i}.${to}`), fmt: to === 'pdf' ? 17 : 16 }
-        })
-        const jobFile = path.join(dir, 'jobs.json')
-        fs.writeFileSync(jobFile, JSON.stringify(jobs))
-        docs.forEach((it) => result(it.path, { status: 'working' }))
-        let wordPid = null // the hidden Word started for this run
-        try {
-          await ps(['word', jobFile], 120000 + docs.length * 180000, (line) => {
-            try {
-              const m = JSON.parse(line), it = docs[m.id]
-              if (m.pid) wordPid = m.pid
-              if (!it) return
-              if (m.ok && fs.existsSync(jobs[m.id].out)) done(it, fs.readFileSync(jobs[m.id].out))
-              else fail(it, new Error(m.error ? `Word: ${m.error}` : 'Word couldn\'t convert it'))
-            } catch {}
-          })
-        } catch (e) {
-          if (wordPid) try { process.kill(wordPid) } catch {} // stuck (a dialog nobody can see): don't leave it running
-          docs.forEach((it) => { if (state.results[it.path]?.status === 'working') fail(it, e) })
-        }
-        finally { fs.rmSync(dir, { recursive: true, force: true }) }
-      } else {
-        for (const it of docs) {
-          result(it.path, { status: 'working' })
+    // Word and PowerPoint: one session for all the files, each given a fresh-named copy (a file it once choked on
+    // would make it ask "open it anyway?", a dialog nobody can see; odd characters in names can't trip it either)
+    const office = async (mode, name, list, fmt) => {
+      const dir = tempDir()
+      const jobs = list.map((it, i) => {
+        const src = it.src ?? it.path, copy = path.join(dir, `in-${i}${path.extname(src) || '.' + it.from}`)
+        fs.copyFileSync(src, copy)
+        return { id: i, in: copy, out: path.join(dir, `${i}.${to}`), fmt }
+      })
+      const jobFile = path.join(dir, 'jobs.json')
+      fs.writeFileSync(jobFile, JSON.stringify(jobs))
+      list.forEach((it) => result(it.path, { status: 'working' }))
+      let pid = null // the hidden Word / PowerPoint started for this run
+      try {
+        await ps([mode, jobFile], 120000 + list.length * 180000, (line) => {
           try {
-            const lo = libreOffice(it.path, to)
-            if (lo) done(it, await lo)
-            else if (to === 'pdf' && it.from === 'docx') done(it, await wordToPdfBuiltIn(it.path))
-            else throw new Error(to === 'docx' ? 'PDF to Word needs Microsoft Word or LibreOffice' : `${it.from.toUpperCase()} files need Microsoft Word or LibreOffice`)
-          } catch (e) { fail(it, e) }
-        }
+            const m = JSON.parse(line), it = list[m.id]
+            if (m.pid) pid = m.pid
+            if (!it) return
+            if (m.ok && fs.existsSync(jobs[m.id].out)) done(it, fs.readFileSync(jobs[m.id].out))
+            else fail(it, new Error(m.error ? `${name}: ${m.error}` : `${name} couldn't convert it`))
+          } catch {}
+        })
+      } catch (e) {
+        if (pid) try { process.kill(pid) } catch {} // stuck: don't leave it running
+        list.forEach((it) => { if (state.results[it.path]?.status === 'working') fail(it, e) })
+      } finally { fs.rmSync(dir, { recursive: true, force: true }) }
+    }
+    const libre = async (list, last) => {
+      for (const it of list) {
+        result(it.path, { status: 'working' })
+        try { const lo = libreOffice(it.path, to); if (lo) done(it, await lo); else await last(it) } catch (e) { fail(it, e) }
+      }
+    }
+
+    // documents: Word, else LibreOffice, else the built-in Word to PDF
+    const words = todo.filter((it) => KIND[it.from] === 'word' || (it.from === 'pdf' && to === 'docx'))
+    if (words.length) {
+      if (await hasWord()) await office('word', 'Word', words, to === 'pdf' ? 17 : 16)
+      else await libre(words, async (it) => {
+        if (to === 'pdf' && it.from === 'docx') return done(it, await wordToPdfBuiltIn(it.path))
+        throw new Error(to === 'docx' ? 'PDF to Word needs Microsoft Word or LibreOffice' : `${it.from.toUpperCase()} files need Microsoft Word or LibreOffice`)
+      })
+    }
+
+    // presentations: PowerPoint, else LibreOffice
+    const PPT = { pdf: 32, pptx: 24, ppt: 1, odp: 35 }
+    const decks = todo.filter((it) => KIND[it.from] === 'slides')
+    if (decks.length) {
+      if (await hasPowerPoint()) await office('ppt', 'PowerPoint', decks, PPT[to])
+      else await libre(decks, async () => { throw new Error('Presentations need Microsoft PowerPoint or LibreOffice') })
+    }
+
+    // PDF to slides: LibreOffice gives editable text; without it, each page becomes a slide picture (PPTX), and
+    // PowerPoint saves that as PPT or ODP
+    const pdfs = todo.filter((it) => it.from === 'pdf' && SLIDES_OUT.includes(to))
+    if (pdfs.length) {
+      if (soffice()) await libre(pdfs, () => {})
+      else {
+        const viaPpt = []
+        const tmp = tempDir()
+        try {
+          for (const [i, it] of pdfs.entries()) {
+            result(it.path, { status: 'working' })
+            try {
+              const pptx = await pdfToPptx(it.path)
+              if (to === 'pptx') done(it, pptx)
+              else { const src = path.join(tmp, `${i}.pptx`); fs.writeFileSync(src, pptx); viaPpt.push({ ...it, src, from: 'pptx' }) }
+            } catch (e) { fail(it, e) }
+          }
+          if (viaPpt.length) {
+            if (await hasPowerPoint()) await office('ppt', 'PowerPoint', viaPpt, PPT[to])
+            else viaPpt.forEach((it) => fail(it, new Error(`${to.toUpperCase()} needs PowerPoint or LibreOffice (PPTX works without)`)))
+          }
+        } finally { fs.rmSync(tmp, { recursive: true, force: true }) }
       }
     }
   } finally { set({ running: false }) }

@@ -3,12 +3,82 @@
 #   wic <in> <out.png>      decodes any image Windows can read (BMP, ICO, HEIC, ...) and writes it as a PNG
 #   word <jobs.json>        converts documents with Word: [{ id, in, out, fmt }] (fmt 17 = PDF, 16 = DOCX),
 #                           printing one JSON line per document: { id, ok, error }
+#   hasppt                  prints yes / no: is Microsoft PowerPoint installed?
+#   ppt <jobs.json>         converts presentations with PowerPoint: [{ id, in, out, fmt }] (fmt 32 = PDF, 24 = PPTX,
+#                           1 = PPT, 35 = ODP), printing one JSON line per presentation: { id, ok, error }
+#   pdfpages <pdf> <dir>    renders every page of a PDF with Windows' own PDF engine to <dir>\page-N.png,
+#                           printing one JSON line per page: { page, w, h } (w, h: the page's size in points)
 param([string]$mode, [string]$a, [string]$b)
 $ErrorActionPreference = 'Stop'
 [Console]::OutputEncoding = New-Object System.Text.UTF8Encoding($false)
+function Say($o) { [Console]::Out.WriteLine(($o | ConvertTo-Json -Compress)); [Console]::Out.Flush() }
 
 if ($mode -eq 'hasword') {
   if (Test-Path 'Registry::HKEY_CLASSES_ROOT\Word.Application\CLSID') { 'yes' } else { 'no' }
+  exit 0
+}
+if ($mode -eq 'hasppt') {
+  if (Test-Path 'Registry::HKEY_CLASSES_ROOT\PowerPoint.Application\CLSID') { 'yes' } else { 'no' }
+  exit 0
+}
+
+if ($mode -eq 'ppt') {
+  $jobs = @(Get-Content -LiteralPath $a -Raw -Encoding UTF8 | ConvertFrom-Json | ForEach-Object { $_ })
+  # the PowerPoint started for this run (one the user already has open is never it)
+  $before = @(Get-Process POWERPNT -ErrorAction SilentlyContinue | ForEach-Object { $_.Id })
+  $pp = New-Object -ComObject PowerPoint.Application
+  $mine = @(Get-Process POWERPNT -ErrorAction SilentlyContinue | Where-Object { $before -notcontains $_.Id } | ForEach-Object { $_.Id }) | Select-Object -First 1
+  Say @{ pid = $mine }
+  $empty = $false
+  try {
+    $pp.DisplayAlerts = 1          # no dialogs
+    try { $pp.AutomationSecurity = 3 } catch {}   # macros off
+    foreach ($j in $jobs) {
+      $p = $null
+      try {
+        # Open(FileName, ReadOnly, Untitled, WithWindow): no window. "::password" with a made-up one makes a protected
+        # deck fail at once instead of waiting on a password box nobody can see (an unprotected one opens as usual)
+        $p = $pp.Presentations.Open(([string]$j.in) + '::kitty-has-no-password', -1, 0, 0)
+        $p.SaveAs([string]$j.out, [int]$j.fmt)
+        Say @{ id = $j.id; ok = $true }
+      } catch {
+        Say @{ id = $j.id; ok = $false; error = $_.Exception.Message.Split("`n")[0].Trim() }
+      } finally { if ($p) { try { $p.Close() } catch {} } }
+    }
+  } finally {
+    try { if ($pp.Presentations.Count -eq 0) { $empty = $true; $pp.Quit() } } catch {}
+    [void][Runtime.InteropServices.Marshal]::ReleaseComObject($pp); $pp = $null
+    [GC]::Collect(); [GC]::WaitForPendingFinalizers()
+    if ($mine -and $empty) { Start-Sleep -Milliseconds 1500; Stop-Process -Id $mine -Force -ErrorAction SilentlyContinue }
+  }
+  exit 0
+}
+
+if ($mode -eq 'pdfpages') {
+  Add-Type -AssemblyName System.Runtime.WindowsRuntime
+  $asOp = ([System.WindowsRuntimeSystemExtensions].GetMethods() | Where-Object { $_.Name -eq 'AsTask' -and $_.GetParameters().Count -eq 1 -and $_.GetParameters()[0].ParameterType.Name -eq 'IAsyncOperation`1' })[0]
+  $asAct = ([System.WindowsRuntimeSystemExtensions].GetMethods() | Where-Object { $_.Name -eq 'AsTask' -and $_.GetParameters().Count -eq 1 -and $_.GetParameters()[0].ParameterType.Name -eq 'IAsyncAction' })[0]
+  function Await($op, $type) { $t = $asOp.MakeGenericMethod($type).Invoke($null, @($op)); $t.Wait(-1) | Out-Null; $t.Result }
+  $null = [Windows.Data.Pdf.PdfDocument, Windows.Data.Pdf, ContentType = WindowsRuntime]
+  $null = [Windows.Storage.StorageFile, Windows.Storage, ContentType = WindowsRuntime]
+  $null = [Windows.Storage.Streams.InMemoryRandomAccessStream, Windows.Storage.Streams, ContentType = WindowsRuntime]
+  $file = Await ([Windows.Storage.StorageFile]::GetFileFromPathAsync($a)) ([Windows.Storage.StorageFile])
+  $doc = Await ([Windows.Data.Pdf.PdfDocument]::LoadFromFileAsync($file)) ([Windows.Data.Pdf.PdfDocument])
+  for ($i = 0; $i -lt $doc.PageCount; $i++) {
+    $page = $doc.GetPage($i)
+    try {
+      # sharp on a big screen: about 2400 px along the longer side
+      $k = 2400 / [Math]::Max($page.Size.Width, $page.Size.Height)
+      $opt = New-Object Windows.Data.Pdf.PdfPageRenderOptions
+      $opt.DestinationWidth = [uint32]($page.Size.Width * $k); $opt.DestinationHeight = [uint32]($page.Size.Height * $k)
+      $s = New-Object Windows.Storage.Streams.InMemoryRandomAccessStream
+      $asAct.Invoke($null, @($page.RenderToStreamAsync($s, $opt))).Wait(-1) | Out-Null
+      $in = [System.IO.WindowsRuntimeStreamExtensions]::AsStreamForRead($s.GetInputStreamAt(0))
+      $fs = [IO.File]::Create((Join-Path $b "page-$($i + 1).png"))
+      try { $in.CopyTo($fs) } finally { $fs.Close() }
+      Say @{ page = $i + 1; w = $page.Size.Width * 0.75; h = $page.Size.Height * 0.75 }   # DIPs to points
+    } finally { $page.Dispose() }
+  }
   exit 0
 }
 

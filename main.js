@@ -114,7 +114,9 @@ function buildTrayMenu() {
     { label: 'Open the island', enabled: !paused, click: () => toIsland('toggle') },
     { label: 'Settings', click: () => openSettings() },
     { label: LINUX ? 'Start at login' : 'Start with Windows', type: 'checkbox', checked: s.startWithWindows, enabled: app.isPackaged, click: (i) => applySettings(settings.patch({ startWithWindows: i.checked })) },
-    { label: 'Check for updates', click: () => updater.check() },
+    updater.status().state === 'ready'
+      ? { label: `Restart to update to ${updater.status().version}`, click: () => updater.install() }
+      : { label: 'Check for updates', click: () => updater.check() },
     { type: 'separator' },
     { label: 'Quit', click: () => app.quit() },
   ])
@@ -593,6 +595,7 @@ process.on('uncaughtException', (e) => logError('uncaught', e))
 process.on('unhandledRejection', (e) => logError('unhandled rejection', e))
 
 if (!app.requestSingleInstanceLock()) app.quit() // one Kitty at a time (also keeps the hook port free)
+if (process.platform === 'win32') app.setAppUserModelId('com.kitty.island') // same id as the installer's shortcut, so notifications say "Kitty"
 
 app.whenReady().then(() => {
   settings.load(app.getPath('userData'))
@@ -604,7 +607,7 @@ app.whenReady().then(() => {
   poll()
   watchClipboard()
   startMedia()
-  updater.start((st) => all('update', st))
+  updater.start((st) => { all('update', st); if (st.state === 'ready') refreshTray() })
   usage.start((u) => { usedTokens = u; all('usage', u) })
   claude.start({
     userDataDir: app.getPath('userData'),

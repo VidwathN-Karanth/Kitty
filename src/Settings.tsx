@@ -534,6 +534,11 @@ export default function SettingsApp() {
             <div className="newsbox"><ul>{n.items.map((i) => <li key={i}>{i}</li>)}</ul></div>
           </Group>
         ))}
+
+        <footer className="sw-foot" aria-label="About">
+          <div className="sw-mark" aria-hidden><Cat size={28} follow={false} body={s.bodyColor} eyes={s.eyeColor} /><span>Kitty</span></div>
+          <small>© {new Date().getFullYear()} Aadyant Labs (Vidwath Karanth). All rights reserved.{update.current ? ` · Version ${update.current}` : ''}</small>
+        </footer>
       </main>
     </div>
   )

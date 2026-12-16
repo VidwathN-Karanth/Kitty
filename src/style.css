@@ -90,8 +90,13 @@ html, body, #root { margin: 0; height: 100%; background: transparent; overflow: 
 .cl-seg { height: 6px; border-radius: 3px; margin-bottom: 6px; transition: background 200ms; }
 .cl-step span { font-size: 13px; font-weight: 600; }
 
-.dance { animation: dance 0.6s ease-in-out infinite alternate; transform-origin: 50% 100%; }
-@keyframes dance { from { transform: rotate(-6deg) translateY(0); } to { transform: rotate(6deg) translateY(-2px); } }
+/* own layer (will-change) so the sway is moved by the GPU instead of repainting the window every frame */
+.dance { animation: dance 0.9s ease-in-out infinite alternate; transform-origin: 50% 100%; will-change: transform; }
+@keyframes dance { from { transform: rotate(-4deg) translateY(0); } to { transform: rotate(4deg) translateY(-1.5px); } }
+/* No graphics acceleration (some office/college PCs): every moving pixel is redrawn by the CPU, so continuous
+   music animations stutter and look sped up. Keep the headphones and notes, drop the sway and the spinning light. */
+.lowfx .dance { animation: none; }
+.lowfx .runlight b { animation: none; }
 .zz { animation: zz 2s ease-in-out infinite; }
 .z2 { animation-delay: 0.7s; }
 @keyframes zz { 0% { opacity: 0; transform: translateY(6px); } 50% { opacity: 1; } 100% { opacity: 0; transform: translateY(-6px); } }

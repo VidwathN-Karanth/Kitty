@@ -471,6 +471,10 @@ app.on('will-quit', stopping)
 app.on('session-end', stopping)
 app.whenReady().then(() => powerMonitor.on('shutdown', stopping))
 ipcMain.handle('media:get', () => view())
+// Is the window drawn without graphics acceleration (GPU blocked, missing driver, remote desktop)? Then the island
+// keeps its animations calm, because every moving pixel costs CPU and long animations stutter.
+// KITTY_LOWFX=1 forces it on, for testing on a normal PC.
+ipcMain.handle('gpu:soft', () => process.env.KITTY_LOWFX === '1' || !String(app.getGPUFeatureStatus().gpu_compositing).startsWith('enabled'))
 ipcMain.on('media:cmd', (_e, c) => {
   toHelper(c)
   if (c === 'toggle' || c === 'next' || c === 'prev') claude.bump('dj') // counts toward the DJ badge

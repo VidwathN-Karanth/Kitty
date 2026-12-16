@@ -37,6 +37,7 @@ type SysStats = { cpu: number | null; ram: number | null; ramUsed: number; ramTo
 interface Window {
   kitty: {
     quit(): void
+    lowPower(): Promise<boolean>
     restart(): void
     rect(r: { x: number; y: number; w: number; h: number }): void
     track(on: boolean): void

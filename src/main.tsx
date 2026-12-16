@@ -11,4 +11,6 @@ import './style.css'
 const q = new URLSearchParams(location.search)
 const isSettings = q.has('settings')
 if (isSettings) document.body.classList.add('sw-body')
+// no graphics acceleration on this PC: calmer animations (see .lowfx in style.css)
+window.kitty.lowPower().then((low) => { if (low) document.documentElement.classList.add('lowfx') }).catch(() => {})
 createRoot(document.getElementById('root')!).render(isSettings ? <SettingsApp /> : <App />)

@@ -47,7 +47,7 @@ export default function Focus({ f, set, now }: { f: FocusState; set: (f: FocusSt
             <button key={m} className={'chip' + (f.mins === m ? ' on' : '')} onClick={() => pick(m)}>{m} min</button>
           ))}
         </span>
-        <span style={{ color: '#888' }}>Done at {doneAt}</span>
+        <span style={{ color: 'var(--faint, #888)' }}>Done at {doneAt}</span>
       </div>
     </div>
   )

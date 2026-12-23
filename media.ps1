@@ -31,9 +31,10 @@ public static class WinDrag {
       return r.R - r.L >= GetSystemMetrics(0) && r.B - r.T >= GetSystemMetrics(1);
     } catch { return false; }
   }
+  static bool Down(int k) { return (GetAsyncKeyState(k) & 0x8000) != 0; }
   public static void Start() {
     var t = new Thread(() => {
-      bool down = false, drag = false, snip = false; IntPtr w = IntPtr.Zero, lastFg = IntPtr.Zero; RECT r0 = new RECT(); int tick = 0, n = 0; uint seq = GetClipboardSequenceNumber();
+      bool down = false, drag = false, snip = false, shotKey = false; IntPtr w = IntPtr.Zero, lastFg = IntPtr.Zero; RECT r0 = new RECT(); int tick = 0, n = 0; uint seq = GetClipboardSequenceNumber();
       while (true) {
         bool now = (GetAsyncKeyState(1) & 0x8000) != 0;
         IntPtr fg = GetForegroundWindow();
@@ -43,6 +44,11 @@ public static class WinDrag {
           bool s = IsSnipOverlay(fg);
           if (s != snip) { snip = s; Console.Out.WriteLine(s ? "{\"type\":\"snip\",\"on\":true}" : "{\"type\":\"snip\",\"on\":false}"); Console.Out.Flush(); }
         }
+        // a screenshot key: Print Screen, or Win+Shift (the S follows). With the Glass theme Kitty is kept out of screen
+        // captures, so it has to step back in before the screenshot is taken
+        bool sk = Down(0x2C) || ((Down(0x5B) || Down(0x5C)) && Down(0x10));
+        if (sk && !shotKey) { Console.Out.WriteLine("{\"type\":\"shotkey\"}"); Console.Out.Flush(); }
+        shotKey = sk;
         // a click on an inactive window activates it a moment later: follow whichever window is active
         if (now && (!down || fg != w)) { w = fg; GetWindowRect(w, out r0); }
         else if (now && !drag) {

@@ -79,3 +79,9 @@ export function musicBackground(bg: string[]) {
     `linear-gradient(115deg in oklab, ${deep(c, 45)} 0%, ${deep(a, 50)} 50%, ${deep(b, 45)} 100%)`,
   ].join(', ')
 }
+
+// The same for the Glass theme: only a glow of the album's colours, the frosted panel stays visible behind it
+export function musicGlass([a, b = a, c = b]: string[]) {
+  const glow = (x: string, k: number) => `color-mix(in oklab, ${x} ${k}%, transparent)`
+  return `radial-gradient(90% 110% at 12% 100%, ${glow(a, 50)} 0%, transparent 72%), radial-gradient(80% 110% at 92% 85%, ${glow(b, 45)} 0%, transparent 70%), radial-gradient(70% 90% at 50% 110%, ${glow(c, 30)} 0%, transparent 70%)`
+}

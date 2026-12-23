@@ -160,3 +160,15 @@ body.sw-body { background: #0d0f12; overflow: hidden; }
 /* Linux setup: the install command, copyable */
 .sw code.cmd { display: block; font-family: 'Cascadia Mono', Consolas, monospace; font-size: 13px; padding: 12px 14px; border-radius: 12px; background: var(--ctl); border: 1px solid var(--line); white-space: pre-wrap; word-break: break-all; user-select: all; }
 .sw .row .ctl { display: flex; gap: 8px; align-items: center; }
+
+/* theme picker: a tiny island on a wallpaper, in each style */
+.sw .themes { display: flex; gap: 12px; }
+.sw .themes button { display: flex; flex-direction: column; align-items: center; gap: 7px; padding: 0; border: 0; background: none; color: var(--mut); font-size: 12.5px; font-weight: 600; cursor: pointer; transition: color 160ms; }
+.sw .themes i { position: relative; display: block; width: 104px; height: 60px; border-radius: 12px; overflow: hidden; box-shadow: 0 0 0 1px var(--line); transition: box-shadow 160ms, transform 160ms cubic-bezier(0.23, 1, 0.32, 1);
+  background: radial-gradient(70% 90% at 20% 10%, #ff9a62, transparent 70%), radial-gradient(70% 90% at 85% 20%, #c86bff, transparent 70%), linear-gradient(160deg, #3f6bff, #17b8c9); }
+.sw .themes u { position: absolute; left: 22px; right: 22px; top: 0; height: 26px; border-radius: 0 0 9px 9px; }
+.sw .themes .th-glass u { background: linear-gradient(180deg, #14141c66, #14141c40); box-shadow: inset 1.5px -1.5px 1px -1px #ffffff99, inset -1.5px -1.5px 1px -1px #fff, inset 0 -5px 7px -4px #ffffff80, 0 4px 10px #0003; backdrop-filter: blur(6px) saturate(1.8); }
+.sw .themes .on { color: var(--text); }
+.sw .themes .on i { box-shadow: 0 0 0 2px var(--bg), 0 0 0 4px var(--lime); }
+.sw .themes button:active i { transform: scale(0.97); }
+.sw .themes button:focus-visible { outline: none; } .sw .themes button:focus-visible i { box-shadow: 0 0 0 2px var(--bg), 0 0 0 4px var(--text); }

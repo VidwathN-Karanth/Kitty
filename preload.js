@@ -16,6 +16,8 @@ document.addEventListener('drop', (e) => {
 
 contextBridge.exposeInMainWorld('kitty', {
   quit: send('quit'), restart: send('app:restart'), lowPower: call('gpu:soft'),
+  glassStart: call('glass:start'), glassStop: send('glass:stop'), onGlassHold: on('glass:hold'), onGlassRestart: on('glass:restart'),
+  onReveal: on('reveal'), onUnreveal: on('unreveal'),
   rect: send('rect'), track: send('track'), onCursor: on('cursor'), idle: call('idle'),
   // clipboard + tray
   clips: call('clips:get'), copyClip: send('clips:copy'), clearClips: send('clips:clear'), onClips: on('clips'),

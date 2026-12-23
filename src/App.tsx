@@ -1,6 +1,6 @@
 import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react'
 import { motion, AnimatePresence } from 'framer-motion'
-import { Fish, Wifi, WifiOff, Bluetooth, BluetoothOff, Settings as Gear, Volume as Volume0, Volume1, Volume2, VolumeX, Plane, Mic, Video, LayoutGrid, Ellipsis } from 'lucide-react'
+import { Fish, Wifi, WifiOff, Bluetooth, BluetoothOff, Settings as Gear, EyeOff, Volume as Volume0, Volume1, Volume2, VolumeX, Plane, Mic, Video, LayoutGrid, Ellipsis } from 'lucide-react'
 import { TABS, TabId } from './tabs'
 import Home from './Home'
 import Cat, { Mood } from './Cat'
@@ -11,6 +11,7 @@ import Claude from './Claude'
 import Chat from './Chat'
 import Bars from './Bars'
 import RunningLight from './RunningLight'
+import Glass from './Glass'
 import Battery from './Battery'
 import Stats from './Stats'
 import { arrange, NOTCH_ITEMS, type NotchItem } from './notch'
@@ -25,7 +26,7 @@ import Download from './Download'
 import Focus, { FocusState } from './Focus'
 import { wearing } from './catStyle'
 import { useClaude, lightState } from './useClaude'
-import { useMedia, RAINBOW, musicBackground } from './useMedia'
+import { useMedia, RAINBOW, musicBackground, musicGlass } from './useMedia'
 import { useSettings, lights } from './useSettings'
 import { useUpdate, updateLabel } from './useUpdate'
 import { useInfo } from './useInfo'
@@ -145,6 +146,9 @@ export default function App() {
   const update = useUpdate()
   const info = useInfo()
   const island = useRef<HTMLDivElement>(null)
+  const [restW, setRestW] = useState(SIZE.closed.width)
+  const away = settings.autoHide && !open && !hud // auto-hide: above the screen until the cursor reaches the top edge
+  const glass = settings.islandStyle === 'glass'
   const [now, setNow] = useState(new Date())
   const [focus, setFocus] = useState<FocusState>({ mins: 25, endAt: null, left: 25 * 60000 })
   const [used, setUsed] = useState(0)
@@ -185,11 +189,23 @@ export default function App() {
   // Tell the main process where the island is so it can decide what is click-through
   useEffect(() => {
     const el = island.current!
-    const send = () => { const r = el.getBoundingClientRect(); window.kitty.rect({ x: r.left, y: r.top, w: r.width, h: r.height }) }
+    if (away) { // tucked away: only the strip of the top edge it hides behind (once it has slid out)
+      const w = Math.max(220, restW)
+      const t = setTimeout(() => window.kitty.rect({ x: (window.innerWidth - w) / 2, y: 0, w, h: 0, edge: true }), 320)
+      return () => clearTimeout(t)
+    }
+    const send = () => { const r = el.getBoundingClientRect(); window.kitty.rect({ x: r.left, y: 0, w: r.width, h: r.height }) }
     const ro = new ResizeObserver(send)
     ro.observe(el)
     send()
     return () => ro.disconnect()
+  }, [away, away && restW])
+  // The cursor was held against the top edge: come out and open. Main says when it has left again, in case it never
+  // moved over the island (then no mouse event arrives here).
+  useEffect(() => {
+    const a = window.kitty.onReveal(() => { clearTimeout(closeTimer.current); setHud(null); openFresh(); setOpen(true) })
+    const b = window.kitty.onUnreveal(() => { if (!hovered.current) { setOpen(false); setMenu(false); setVolPop(false) } })
+    return () => { a(); b() }
   }, [])
 
   useEffect(() => { window.kitty.track(settings.follow) }, [settings.follow])
@@ -352,7 +368,6 @@ export default function App() {
   const leftEl = useRef<HTMLSpanElement>(null), rightEl = useRef<HTMLSpanElement>(null)
   // The same goes for a short message (the greeting, airplane mode): the notch grows to fit it, whatever the font
   const barEl = useRef<HTMLDivElement>(null)
-  const [restW, setRestW] = useState(SIZE.closed.width)
   const [hudW, setHudW] = useState(0)
   useLayoutEffect(() => {
     if (open) return
@@ -445,27 +460,28 @@ export default function App() {
       <Confetti />
       <motion.div
         ref={island}
-        className={'island' + (open ? ' open' : '')}
+        className={'island' + (open ? ' open' : '') + (glass ? ' glassy' : '') + (away ? ' away' : '')}
         style={{ ['--isl' as string]: settings.islandTop }}
         initial={false}
-        animate={open ? SIZE.open : hud === 'vol' ? SIZE.hudVol : hud === 'air' || hud === 'hi' ? { width: Math.max(SIZE.hudHi.width, hudW), height: SIZE.closed.height } : { width: restW, height: SIZE.closed.height }}
-        transition={spring}
+        animate={{ ...(open ? SIZE.open : hud === 'vol' ? SIZE.hudVol : hud === 'air' || hud === 'hi' ? { width: Math.max(SIZE.hudHi.width, hudW), height: SIZE.closed.height } : { width: restW, height: SIZE.closed.height }), y: away ? -48 : 0 }}
+        // sliding in and out has no bounce: overshooting would show a gap under the screen's edge
+        transition={{ ...spring, y: away ? { duration: 0.2, delay: 0.1, ease: [0.4, 0, 0.6, 1] } : { duration: 0.22, ease: [0.23, 1, 0.32, 1] } }}
         onMouseEnter={() => { hovered.current = true; setHud(null); openFresh(); setOpen(true) }}
         onDragEnter={() => { setOpen(true); if (tab !== 'convert') setTab('tray') }} // on the Convert page, files are for converting
         onMouseLeave={() => { hovered.current = false; setOpen(false); setMenu(false); setVolPop(false) }}
       >
-        <i className="ear l" /><i className="ear r" />
+        {glass ? <Glass open={open} away={away} paused={paused} spring={spring} /> : <><i className="ear l" /><i className="ear r" /></>}
         <motion.div
           className="shell"
           initial={false}
           animate={{ borderBottomLeftRadius: open ? 34 : 16, borderBottomRightRadius: open ? 34 : 16 }}
           transition={spring}
-          style={{ background: tab === 'music' && open && bg.length ? musicBackground(bg) : tab === 'music' && open && tint ? `linear-gradient(180deg, #000 30%, ${tint})` : `linear-gradient(180deg, ${settings.islandTop}, ${settings.islandBottom})`, transition: 'background 600ms' }}
+          style={{ background: glass ? (tab === 'music' && open && bg.length ? musicGlass(bg) : 'none') : tab === 'music' && open && bg.length ? musicBackground(bg) : tab === 'music' && open && tint ? `linear-gradient(180deg, #000 30%, ${tint})` : `linear-gradient(180deg, ${settings.islandTop}, ${settings.islandBottom})`, transition: 'background 600ms' }}
         >
           {media.state.playing && settings.musicGlow !== 'off' && <RunningLight mode={settings.musicGlow} palette={settings.musicGlow === 'rainbow' ? RAINBOW : palette} />}
           <div ref={barEl} className={'bar' + (hud && !open ? ' compact' : !open ? ' rest' : '')}>
             {/* open or closed, the cat stays in the middle and the battery right next to it; the date and time sit on the cat's left */}
-            <span className="title" ref={leftEl}>{leftIcons}{open && tab !== 'home' && <span className="tname" title={t1 + t2}>{t1}<span style={{ color: cur.color }}>{t2}</span></span>}{open && <span className="grow" />}{open && settings.apps.clock && <span className="clock">{date} <b>{time}</b></span>}</span>
+            <span className="title" ref={leftEl}>{leftIcons}{open && tab !== 'home' && <span className="tname" title={t1 + t2}>{t1}<span style={{ color: `color-mix(in oklab, ${cur.color} var(--acc, 100%), #fff)` }}>{t2}</span></span>}{open && <span className="grow" />}{open && settings.apps.clock && <span className="clock">{date} <b>{time}</b></span>}</span>
             <span className="mid">
               <span className="pet" onMouseMove={pet}>
                 {hearts.map((h) => <i key={h.id} className="heart" style={{ ['--hx' as string]: h.x + 'px' }}>♥</i>)}
@@ -515,7 +531,7 @@ export default function App() {
                 {tabs.map((t) => {
                   const on = t.id === tab
                   return (
-                    <button key={t.id} className={'tab' + (hoverTab === t.id ? ' hov' : '')} onClick={() => setTab(t.id)} onMouseEnter={() => hoverTo(t.id)} style={{ color: on ? t.color : hoverTab === t.id ? '#e6e6e6' : '#8a8a8a' }} aria-label={t.label}>
+                    <button key={t.id} className={'tab' + (hoverTab === t.id ? ' hov' : '')} onClick={() => setTab(t.id)} onMouseEnter={() => hoverTo(t.id)} style={{ color: on ? `color-mix(in oklab, ${t.color} var(--acc, 100%), #fff)` : hoverTab === t.id ? (glass ? '#fff' : '#e6e6e6') : glass ? '#ffffffb8' : '#8a8a8a' }} aria-label={t.label}>
                       {/* one frosted pill glides from icon to icon under the cursor */}
                       <AnimatePresence>
                         {hoverTab === t.id && <motion.span layoutId="hoverpill" className="hpill" initial={{ opacity: 0, scale: 0.85 }} animate={{ opacity: 1, scale: 1 }} exit={{ opacity: 0, scale: 0.85 }} transition={{ type: 'spring', stiffness: 520, damping: 36, mass: 0.6 }} />}
@@ -543,6 +559,7 @@ export default function App() {
                 <Volume vol={media.vol} wide />
                 <button onClick={() => { window.kitty.openSettings('apps'); setMenu(false) }}><LayoutGrid size={16} />All apps</button>
                 <button onClick={() => { window.kitty.openSettings(); setMenu(false) }}><Gear size={16} />Settings</button>
+                <button role="switch" aria-checked={settings.autoHide} onClick={() => { window.kitty.setSettings({ autoHide: !settings.autoHide }); setMenu(false) }}><EyeOff size={16} />{settings.autoHide ? 'Keep visible' : 'Hide when not in use'}</button>
                 <button className={update.state === 'ready' ? 'upd' : ''} disabled={update.state === 'dev' || update.state === 'checking' || update.state === 'downloading'} onClick={() => (update.state === 'ready' ? window.kitty.installUpdate() : window.kitty.checkUpdate())}>{updateLabel(update)}</button>
                 {update.state === 'error' && <div className="err">{update.error}</div>}
                 <button onClick={() => { setOpen(false); setMenu(false) }}>Fold in</button>

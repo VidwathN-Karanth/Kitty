@@ -43,8 +43,8 @@ export default function Claude({ data, connected, now, usage }: { data: ClaudeDa
       <div className="cl-steps">
         {STEPS.map((n, i) => (
           <div key={n} className="cl-step">
-            <div className="cl-seg" style={{ background: i <= s.step ? light : '#3a3a3c' }} />
-            <span style={{ color: i <= s.step ? '#fff' : '#777' }}>{n}</span>
+            <div className="cl-seg" style={{ background: i <= s.step ? light : 'var(--off, #3a3a3c)' }} />
+            <span style={{ color: i <= s.step ? '#fff' : 'var(--faint, #777)' }}>{n}</span>
           </div>
         ))}
       </div>

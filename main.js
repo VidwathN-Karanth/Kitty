@@ -1,4 +1,4 @@
-const { app, BrowserWindow, ipcMain, globalShortcut, screen, clipboard, shell, powerMonitor, Tray, Menu, nativeImage, net, dialog, ClipboardItem } = require('electron')
+const { app, BrowserWindow, ipcMain, globalShortcut, screen, clipboard, shell, powerMonitor, Tray, Menu, nativeImage, net, dialog, ClipboardItem, desktopCapturer } = require('electron')
 const path = require('path')
 const fs = require('fs')
 const { spawn, execFile } = require('child_process')
@@ -112,6 +112,7 @@ function buildTrayMenu() {
     { label: 'Resume', enabled: paused, click: () => setPaused(false) },
     { type: 'separator' },
     { label: 'Open the island', enabled: !paused, click: () => toIsland('toggle') },
+    { label: 'Hide until I reach the top edge', type: 'checkbox', checked: s.autoHide, click: (i) => applySettings(settings.patch({ autoHide: i.checked })) },
     { label: 'Settings', click: () => openSettings() },
     { label: LINUX ? 'Start at login' : 'Start with Windows', type: 'checkbox', checked: s.startWithWindows, enabled: app.isPackaged, click: (i) => applySettings(settings.patch({ startWithWindows: i.checked })) },
     updater.status().state === 'ready'
@@ -304,10 +305,27 @@ let shapeKey = ''
 ipcMain.on('rect', (_e, r) => {
   rect = r
   if (!LINUX || !win || win.isDestroyed()) return
-  const m = 36, s = { x: Math.max(0, Math.floor(r.x - m)), y: 0, width: Math.ceil(r.w + 2 * m), height: Math.ceil(r.y + r.h + m) }
+  const m = 36, s = r.edge ? { x: Math.floor(r.x), y: 0, width: Math.ceil(r.w), height: 2 } : { x: Math.max(0, Math.floor(r.x - m)), y: 0, width: Math.ceil(r.w + 2 * m), height: Math.ceil(r.y + r.h + m) }
   const key = `${s.x},${s.width},${s.height}`
   if (key !== shapeKey) { shapeKey = key; win.setShape([s]) }
 })
+
+// Auto-hide: while the island is tucked away the renderer reports `edge: true` and only the strip it hides behind.
+// Clicks there still go to the window below; holding the cursor against the very top of the screen for a moment
+// brings the island out (just brushing past, on the way to a browser tab, doesn't). `revealed` then watches for the
+// cursor leaving again, because a cursor that never moves over the island sends it no mouse events.
+const EDGE_MS = 140
+let edgeSince = 0, revealed = false, outSince = 0
+function edge(x, y, inside) {
+  const at = rect.edge && !dragHidden && y <= 1 && x >= rect.x && x <= rect.x + rect.w
+  if (!at) edgeSince = 0
+  else if (!edgeSince) edgeSince = Date.now()
+  else if (!revealed && Date.now() - edgeSince >= EDGE_MS) { revealed = true; outSince = 0; toIsland('reveal') }
+  if (!revealed || at || inside) outSince = 0
+  else if (!outSince) outSince = Date.now()
+  else if (Date.now() - outSince > 200) { revealed = false; toIsland('unreveal') }
+  return !!(edgeSince || outSince) && !(revealed && at)
+}
 
 let tracking = true, last = ''
 function poll() {
@@ -315,10 +333,10 @@ function poll() {
   if (!paused && win && !win.isDestroyed()) {
     const p = screen.getCursorScreenPoint(), b = win.getBounds()
     const x = p.x - b.x, y = p.y - b.y
-    const inside = !dragHidden && x >= rect.x - 4 && x <= rect.x + rect.w + 4 && y >= rect.y && y <= rect.y + rect.h + 4
+    const inside = !dragHidden && !rect.edge && x >= rect.x - 4 && x <= rect.x + rect.w + 4 && y >= rect.y && y <= rect.y + rect.h + 4
     if (!LINUX && inside === ignoring) { ignoring = !inside; win.setIgnoreMouseEvents(ignoring, { forward: true }) }
     const key = p.x + ',' + p.y
-    still = key === last
+    still = !edge(x, y, inside) && key === last
     last = key
     if (tracking) toIsland('cursor', { x, y })
   }
@@ -437,6 +455,7 @@ function startMedia() {
         else if (m.type === 'gpu') { sysStats.gpu = m.gpu; continue }
         else if (m.type === 'clipseq') { clipChanged = true; continue }
         else if (m.type === 'windrag' || m.type === 'snip') { stepAside(m.type, m.on); continue }
+        else if (m.type === 'shotkey') { showInShots(); continue }
         else { if (!m.active) media.art = null; media.state = { ...m, at: Date.now() } }
         pushMedia()
       } catch {}
@@ -459,6 +478,38 @@ function stepAside(reason, on) {
   if (hide) { toIsland('fold'); win.setOpacity(0); win.setIgnoreMouseEvents(true); ignoring = true }
   else { win.setOpacity(1); win.setIgnoreMouseEvents(true, { forward: true }) }
 }
+// ---------- Glass theme ----------
+// CSS can only blur Kitty's own page, not the windows behind it. For the Glass theme the island draws a small, heavily
+// blurred live picture of the screen behind it (src/Glass.tsx; it never leaves the window). Kitty itself is kept out of
+// that picture (otherwise the glass would show the glass), which also keeps it out of recordings and screen sharing.
+// Needs Windows 10 2004 or newer; elsewhere the island falls back to a plain translucent panel.
+const CAN_GLASS = process.platform === 'win32' && Number(os.release().split('.')[2]) >= 19041
+let glassOn = false, shotTimer
+ipcMain.handle('glass:start', async (e) => {
+  if (!CAN_GLASS || !win || win.isDestroyed() || e.sender !== win.webContents) return null
+  glassOn = true
+  win.setContentProtection(true)
+  try {
+    const all = await desktopCapturer.getSources({ types: ['screen'], thumbnailSize: { width: 0, height: 0 } })
+    return (all.find((s) => s.display_id === String(screen.getPrimaryDisplay().id)) ?? all[0])?.id ?? null
+  } catch { return null }
+})
+ipcMain.on('glass:stop', () => { glassOn = false; clearTimeout(shotTimer); if (win && !win.isDestroyed()) win.setContentProtection(false) })
+// A screenshot key is down (Print Screen, or Win+Shift before the S): let the screenshot see Kitty. The glass holds its
+// last picture meanwhile.
+function showInShots() {
+  if (!glassOn || !win || win.isDestroyed()) return
+  toIsland('glass:hold', true)
+  win.setContentProtection(false)
+  clearTimeout(shotTimer)
+  shotTimer = setTimeout(() => {
+    if (!glassOn || !win || win.isDestroyed()) return
+    win.setContentProtection(true)
+    shotTimer = setTimeout(() => toIsland('glass:hold', false), 300)
+  }, 4000)
+}
+app.whenReady().then(() => screen.on('display-metrics-changed', () => { if (glassOn) toIsland('glass:restart') }))
+
 let quitting = false
 // Commands to the helper: one that has exited (shutting down, or stopped by antivirus or a policy on some PCs) is
 // skipped. Writing to it anyway fails with EPIPE, which would show as a JavaScript error dialog.

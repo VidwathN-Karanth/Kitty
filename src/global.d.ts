@@ -14,7 +14,7 @@ type Settings = {
   follow: boolean; faces: boolean; blinking: boolean; dancing: boolean; sleepEffect: boolean; sleepMins: number; startupAnim: boolean; appAnim: boolean; hunger: boolean
   bodyColor: string; eyeColor: string; outfit: string; seasonal: boolean
   lightPreset: string; lightWork: string; lightDone: string; lightError: string
-  islandTop: string; islandBottom: string; songTicker: boolean
+  islandStyle: 'solid' | 'glass'; autoHide: boolean; islandTop: string; islandBottom: string; songTicker: boolean
   sounds: boolean; soundLevel: 'soft' | 'normal' | 'loud'; notifications: boolean; confetti: boolean; warnAt: number; usageBudget: number
   musicGlow: 'adaptive' | 'rainbow' | 'white' | 'off'; speed: 'fast' | 'normal'; volumeBar: boolean; showBattery: boolean; showWifi: boolean; showBluetooth: boolean; showSpeaker: boolean; notchMode: 'auto' | 'custom'; notchLeft: string[]; notchRight: string[]; batteryWarning: boolean; privacyDot: boolean; weatherCity: string; calendarUrl: string
   startWithWindows: boolean; testMode: boolean
@@ -38,8 +38,10 @@ interface Window {
   kitty: {
     quit(): void
     lowPower(): Promise<boolean>
+    glassStart(): Promise<string | null>; glassStop(): void; onGlassHold(cb: (on: boolean) => void): () => void; onGlassRestart(cb: () => void): () => void
+    onReveal(cb: () => void): () => void; onUnreveal(cb: () => void): () => void
     restart(): void
-    rect(r: { x: number; y: number; w: number; h: number }): void
+    rect(r: { x: number; y: number; w: number; h: number; edge?: boolean }): void
     track(on: boolean): void
     onCursor(cb: (p: { x: number; y: number }) => void): () => void
     idle(): Promise<number>

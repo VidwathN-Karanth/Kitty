@@ -485,13 +485,19 @@ export default function SettingsApp() {
                 <input className="txt" type="password" placeholder={s.calendarUrl ? '••••••••' : 'https://… .ics'} value={cal ?? ''} onChange={(e) => setCal(e.target.value)} />
                 <button className="btn" onClick={() => { set({ calendarUrl: (cal ?? '').trim() }); setCal(null) }}>{s.calendarUrl && !cal ? 'Remove' : 'Save'}</button>
               </Row>
-              <Row title="Island colour" desc="Solid or a top-to-bottom gradient. Pick a preset or your own two colours.">
+              <Row title="Theme" desc={s.islandStyle === 'glass' ? (ON_LINUX ? 'A translucent panel. The live blur behind it needs Windows.' : 'Liquid glass: the screen behind the island shines through and bends at the edges. It never leaves your PC. Keyboard screenshots show Kitty; recordings and screen sharing leave it out.') : 'Solid colours, or liquid glass that takes on what is behind the island.'}>
+                <span className="themes" role="radiogroup" aria-label="Theme">
+                  {([['solid', 'Solid'], ['glass', 'Glass']] as const).map(([v, l]) => <button key={v} role="radio" aria-checked={s.islandStyle === v} className={'th-' + v + (s.islandStyle === v ? ' on' : '')} onClick={() => set({ islandStyle: v })}><i><u style={v === 'solid' ? { background: `linear-gradient(180deg, ${s.islandTop}, ${s.islandBottom})` } : undefined} /></i>{l}</button>)}
+                </span>
+              </Row>
+              <Row title="Hide when not in use" desc="The island slides away. Hold the cursor against the very top of the screen, in the middle, and it comes out. Questions, volume and warnings still show for a moment."><Toggle on={s.autoHide} onChange={(v) => set({ autoHide: v })} /></Row>
+              {s.islandStyle !== 'glass' && <Row title="Island colour" desc="Solid or a top-to-bottom gradient. Pick a preset or your own two colours.">
                 <span className="isl-pick">
                   {ISLAND_COLORS.map(([a, b]) => <button key={a + b} className={s.islandTop === a && s.islandBottom === b ? 'on' : ''} style={{ background: `linear-gradient(180deg, ${a}, ${b})` }} onClick={() => set({ islandTop: a, islandBottom: b })} aria-label={a === b ? a : `${a} to ${b}`} />)}
                   <label title="Top colour"><input type="color" value={s.islandTop} onChange={(e) => set({ islandTop: e.target.value })} />Top</label>
                   <label title="Bottom colour"><input type="color" value={s.islandBottom} onChange={(e) => set({ islandBottom: e.target.value })} />Bottom</label>
                 </span>
-              </Row>
+              </Row>}
               <Row title="Running light while music plays" desc="A light runs around the island's sides and bottom. Adaptive takes its colours from the album art."><Seg value={s.musicGlow} onChange={(v) => set({ musicGlow: v })} options={[['adaptive', 'Adaptive'], ['rainbow', 'Rainbow'], ['white', 'White'], ['off', 'Off']]} /></Row>
               <Row title="CPU, RAM and GPU" desc="Pick which usage numbers Kitty shows."><span className="minis">
                 {(['cpu', 'ram', 'gpu'] as const).map((k) => <label key={k}><Toggle on={s.stats[k]} onChange={(v) => set({ stats: { [k]: v } })} />{k.toUpperCase()}</label>)}

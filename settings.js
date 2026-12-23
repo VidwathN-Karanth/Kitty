@@ -30,6 +30,8 @@ const DEFAULTS = {
   usageBudget: 1000000,   // tokens you consider "full" for 5 hours (Kitty cannot see your plan's real limit)
 
   // island
+  islandStyle: 'solid',   // 'solid' (the colours below) | 'glass' (frosted, shows the blurred screen behind it)
+  autoHide: false,        // tucked away above the screen until the cursor reaches the top edge
   musicGlow: 'adaptive', // running light around the island while music plays: adaptive | rainbow | white | off
   islandTop: '#000000', islandBottom: '#000000', // island background (same = solid, different = gradient)
   songTicker: true,       // scrolling song title next to the cat while music plays

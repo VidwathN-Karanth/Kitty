@@ -15,7 +15,7 @@ export default function Stats({ s, on, compact = false }: { s: SysStats; on: Set
         <span key={k} className="stat" title={k === 'ram' ? `RAM ${s.ramUsed} of ${s.ramTotal} GB` : `${label} ${v}%`}>
           <small>{label}</small>
           {!compact && <i className="stat-bar"><i style={{ width: `${v}%`, background: tone(v) }} /></i>}
-          <b style={{ color: tone(v) }}>{k === 'ram' ? (compact ? `${s.ramUsed}G` : `${s.ramUsed} GB`) : `${v}${compact ? '' : '%'}`}</b>
+          <b style={{ color: `color-mix(in oklab, ${tone(v)} var(--acc, 100%), #fff)` }}>{k === 'ram' ? (compact ? `${s.ramUsed}G` : `${s.ramUsed} GB`) : `${v}${compact ? '' : '%'}`}</b>
         </span>
       ))}
     </span>

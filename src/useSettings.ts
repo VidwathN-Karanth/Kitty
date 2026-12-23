@@ -5,7 +5,7 @@ export const DEFAULT_SETTINGS: Settings = {
   follow: true, faces: true, blinking: true, dancing: true, sleepEffect: true, sleepMins: 10, startupAnim: true, appAnim: true, hunger: true,
   bodyColor: 'orange', eyeColor: 'mint', outfit: 'best', seasonal: true,
   lightPreset: 'neon', lightWork: '#ffe600', lightDone: '#39ff14', lightError: '#ff1744',
-  islandTop: '#000000', islandBottom: '#000000', songTicker: true,
+  islandStyle: 'solid', autoHide: false, islandTop: '#000000', islandBottom: '#000000', songTicker: true,
   sounds: true, soundLevel: 'normal', notifications: true, confetti: true, warnAt: 80, usageBudget: 1000000,
   musicGlow: 'adaptive', speed: 'fast', volumeBar: true, showBattery: true, showWifi: true, showBluetooth: true, showSpeaker: true, notchMode: 'auto', notchLeft: [], notchRight: [], batteryWarning: true, privacyDot: true, weatherCity: '', calendarUrl: '',
   startWithWindows: true, testMode: false,

@@ -136,11 +136,12 @@ export default function Glass({ open, away, paused, spring }: { open: boolean; a
     }
     // closed fewer pictures are needed, hidden hardly any. The size has to be asked for again each time, or the capture falls back to
     // the whole screen's resolution and every copy takes 30 ms instead of 1.
-    const size = { width: 720, height: Math.round((720 * window.screen.height) / window.screen.width) }
+    let size = { width: 720, height: 450 } // the screen's own shape, set on every start: another monitor can have another one
     const rate = () => { stream?.getVideoTracks()[0]?.applyConstraints({ ...size, resizeMode: 'crop-and-scale', frameRate: now.current.away ? 2 : now.current.open ? 30 : 15 } as MediaTrackConstraints).catch(() => {}) }
     const end = () => { stream?.getTracks().forEach((t) => { t.onended = null; t.stop() }); stream = null }
     const start = async () => {
       clearTimeout(retry); end()
+      size = { width: 720, height: Math.round((720 * window.screen.height) / window.screen.width) }
       try {
         if (!gl || await window.kitty.lowPower()) return // no graphics acceleration: the plain translucent panel
         const id = await window.kitty.glassStart()

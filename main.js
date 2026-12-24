@@ -63,10 +63,17 @@ function openSettings(pageId) {
   page(settingsWin, { settings: pageId || 'home' })
 }
 
+// The island's place: top centre of the main screen. Asked for each time, as a monitor can be plugged in or out.
+const home = () => { const { x, y, width } = screen.getPrimaryDisplay().bounds; return { width: W, height: H, x: Math.round(x + (width - W) / 2), y } }
+function place() { // put back if moved or resized, or if the screen changed
+  if (!win || win.isDestroyed()) return
+  const b = win.getBounds(), h = home()
+  if (b.x !== h.x || b.y !== h.y || b.width !== h.width || b.height !== h.height) win.setBounds(h)
+}
+
 function create() {
-  const { x, width } = screen.getPrimaryDisplay().bounds
   win = new BrowserWindow({
-    width: W, height: H, x: Math.round(x + (width - W) / 2), y: 0,
+    ...home(),
     frame: false, transparent: true, resizable: false, skipTaskbar: true,
     alwaysOnTop: true, hasShadow: false, focusable: true,
     // never snapped, maximized or resized by Windows (Snap layouts once cut the island in half)
@@ -77,18 +84,17 @@ function create() {
   if (!LINUX) win.setIgnoreMouseEvents(true, { forward: true }) // Linux: the window is shaped to the island instead (see 'rect')
   // Other "always on top" windows (fullscreen apps, players, popups) can still land above the island. Take the top
   // spot back right away when that happens, and check again every second (moveTop never steals the keyboard focus).
-  const home = { width: W, height: H, x: Math.round(x + (width - W) / 2), y: 0 }
   const top = () => {
     if (!win || win.isDestroyed() || !win.isVisible() || paused) return
     win.setAlwaysOnTop(true, 'screen-saver'); win.moveTop()
-    const b = win.getBounds()
-    if (b.x !== home.x || b.y !== home.y || b.width !== home.width || b.height !== home.height) win.setBounds(home) // put back if moved or resized
+    place()
   }
   win.on('always-on-top-changed', (_e, on) => { if (!on) top() })
   // Linux desktops may centre a new window (Ubuntu's "centre new windows"): once it is up, put it at the top again
-  if (LINUX) for (const ms of [60, 400, 1200, 3000]) setTimeout(() => { if (win && !win.isDestroyed()) { win.setBounds(home); win.setAlwaysOnTop(true, 'screen-saver') } }, ms)
+  if (LINUX) for (const ms of [60, 400, 1200, 3000]) setTimeout(() => { if (win && !win.isDestroyed()) { win.setBounds(home()); win.setAlwaysOnTop(true, 'screen-saver') } }, ms)
   win.on('blur', top)
   setInterval(top, 1000)
+  for (const e of ['display-added', 'display-removed', 'display-metrics-changed']) screen.on(e, () => { place(); if (glassOn) toIsland('glass:restart') })
   if (!app.isPackaged) {
     win.webContents.on('console-message', (_e, _l, msg) => console.log('[renderer]', msg))
     win.webContents.on('did-fail-load', (_e, c, d) => console.log('[load failed]', c, d))
@@ -508,7 +514,6 @@ function showInShots() {
     shotTimer = setTimeout(() => toIsland('glass:hold', false), 300)
   }, 4000)
 }
-app.whenReady().then(() => screen.on('display-metrics-changed', () => { if (glassOn) toIsland('glass:restart') }))
 
 let quitting = false
 // Commands to the helper: one that has exited (shutting down, or stopped by antivirus or a policy on some PCs) is
